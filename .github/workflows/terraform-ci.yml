@@ -25,4 +25,4 @@ jobs:
         run: terraform fmt -check -recursive
 
       - name: Run Terraform Validate
-        run: terraform validate
+        run: terraform validate 
