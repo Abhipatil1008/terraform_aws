@@ -152,7 +152,7 @@ resource "aws_iam_role" "ec2_role" {
 resource "aws_iam_policy" "s3_access_policy" {
   name        = var.iam_policy_name
   description = "Policy to allow EC2 access to S3 bucket"
-  
+
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -194,15 +194,15 @@ resource "aws_instance" "app_server" {
   vpc_security_group_ids  = [aws_security_group.application_sg.id]
   key_name                = var.key_pair_name
   disable_api_termination = false
-  iam_instance_profile    = aws_iam_instance_profile.ec2_instance_profile.name  # Assign IAM role
+  iam_instance_profile    = aws_iam_instance_profile.ec2_instance_profile.name # Assign IAM role
 
   root_block_device {
     volume_size           = 25
     volume_type           = "gp2"
     delete_on_termination = true
   }
-  
-#<TODO>User data comes here,which is needed for the webapp to connect to the RDS instance
+
+  #<TODO>User data comes here,which is needed for the webapp to connect to the RDS instance
   user_data = <<-EOF
               #!/bin/bash
               echo "DB_HOST=${aws_db_instance.rds_instance.address}" >> /etc/environment
@@ -236,7 +236,7 @@ resource "random_uuid" "s3_bucket_uuid" {}
 resource "aws_s3_bucket" "app_bucket" {
   bucket = "${var.s3_bucket_name_prefix}-${random_uuid.s3_bucket_uuid.result}"
 
-  force_destroy = true  # Allows Terraform to delete the bucket even if it has objects
+  force_destroy = true # Allows Terraform to delete the bucket even if it has objects
 
   tags = {
     Name = "${var.s3_bucket_name_prefix}-s3-bucket"
@@ -261,7 +261,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "app_bucket_encryp
 }
 
 resource "aws_s3_bucket_lifecycle_configuration" "app_bucket_lifecycle" {
-  count  = var.s3_enable_lifecycle ? 1 : 0  # Use lifecycle policy only if enabled
+  count  = var.s3_enable_lifecycle ? 1 : 0 # Use lifecycle policy only if enabled
   bucket = aws_s3_bucket.app_bucket.id
 
   rule {
@@ -284,7 +284,7 @@ resource "aws_security_group" "rds_sg" {
     from_port       = var.rds_engine == "mysql" || var.rds_engine == "mariadb" ? 3306 : 5432
     to_port         = var.rds_engine == "mysql" || var.rds_engine == "mariadb" ? 3306 : 5432
     protocol        = "tcp"
-    security_groups = [aws_security_group.application_sg.id]  # Allow only app SG
+    security_groups = [aws_security_group.application_sg.id] # Allow only app SG
   }
 
   # Allow all outbound traffic (RDS can respond to queries)
@@ -303,7 +303,7 @@ resource "aws_security_group" "rds_sg" {
 # RDS Parameter Group
 resource "aws_db_parameter_group" "custom_pg" {
   name   = "custom-db-pg"
-  family = "${var.rds_engine}${var.rds_engine_version}"  # Choose based on MySQL, MariaDB, or PostgreSQL
+  family = "${var.rds_engine}${var.rds_engine_version}" # Choose based on MySQL, MariaDB, or PostgreSQL
 
   parameter {
     name  = "slow_query_log"
@@ -327,22 +327,22 @@ resource "aws_db_parameter_group" "custom_pg" {
 
 # RDS Instance
 resource "aws_db_instance" "rds_instance" {
-  identifier             = var.rds_db_name
-  engine                = var.rds_engine
-  engine_version        = var.rds_engine_version
-  instance_class        = var.rds_instance_class
-  allocated_storage     = var.rds_allocated_storage
-  storage_type          = "gp2"
-  multi_az             = var.rds_multi_az
-  publicly_accessible  = false
-  username             = var.rds_master_username
-  password             = var.rds_master_password
-  db_subnet_group_name = aws_db_subnet_group.db_subnet_group.name
-  vpc_security_group_ids = [aws_security_group.rds_sg.id]
-  parameter_group_name = aws_db_parameter_group.custom_pg.name
+  identifier              = var.rds_db_name
+  engine                  = var.rds_engine
+  engine_version          = var.rds_engine_version
+  instance_class          = var.rds_instance_class
+  allocated_storage       = var.rds_allocated_storage
+  storage_type            = "gp2"
+  multi_az                = var.rds_multi_az
+  publicly_accessible     = false
+  username                = var.rds_master_username
+  password                = var.rds_master_password
+  db_subnet_group_name    = aws_db_subnet_group.db_subnet_group.name
+  vpc_security_group_ids  = [aws_security_group.rds_sg.id]
+  parameter_group_name    = aws_db_parameter_group.custom_pg.name
   backup_retention_period = var.rds_backup_retention
-  storage_encrypted   = var.rds_storage_encrypted
-  skip_final_snapshot = true
+  storage_encrypted       = var.rds_storage_encrypted
+  skip_final_snapshot     = true
 
   tags = {
     Name = "${var.vpc_name}-rds-instance"
