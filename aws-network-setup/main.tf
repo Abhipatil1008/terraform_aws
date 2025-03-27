@@ -132,59 +132,6 @@ resource "aws_security_group" "application_sg" {
   }
 }
 
-# IAM Role for EC2
-resource "aws_iam_role" "ec2_role" {
-  name = var.iam_role_name
-
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect = "Allow"
-      Principal = {
-        Service = "ec2.amazonaws.com"
-      }
-      Action = "sts:AssumeRole"
-    }]
-  })
-}
-
-# IAM Policy for S3 Access (Restricting to Required Actions)
-resource "aws_iam_policy" "s3_access_policy" {
-  name        = var.iam_policy_name
-  description = "Policy to allow EC2 access to S3 bucket"
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Effect = "Allow"
-        Action = [
-          "s3:PutObject",
-          "s3:GetObject",
-          "s3:DeleteObject",
-          "s3:ListBucket"
-        ]
-        Resource = [
-          aws_s3_bucket.app_bucket.arn,
-          "${aws_s3_bucket.app_bucket.arn}/*"
-        ]
-      }
-    ]
-  })
-}
-
-# Attach Policy to IAM Role
-resource "aws_iam_role_policy_attachment" "ec2_s3_policy_attach" {
-  role       = aws_iam_role.ec2_role.name
-  policy_arn = aws_iam_policy.s3_access_policy.arn
-}
-
-# Create Instance Profile for EC2
-resource "aws_iam_instance_profile" "ec2_instance_profile" {
-  name = var.iam_instance_profile_name
-  role = aws_iam_role.ec2_role.name
-}
-
 
 # EC2 Instance
 resource "aws_instance" "app_server" {
@@ -224,208 +171,54 @@ resource "aws_instance" "app_server" {
 
               # Reload environment variables
               source /etc/environment
+
+              # Write CloudWatch Agent configuration to a temporary file
+              cat <<EOT > /home/csye6225/cloudwatch-config.json
+              {
+                "agent": {
+                  "metrics_collection_interval": 10,
+                  "logfile": "/var/logs/amazon-cloudwatch-agent.log"
+                },
+                "logs": {
+                  "logs_collected": {
+                    "files": {
+                      "collect_list": [
+                        {
+                          "file_path": "/home/csye6225/healthcheckapi.log",
+                          "log_group_name": "csye6225",
+                          "log_stream_name": "webapp"
+                        }
+                      ]
+                    }
+                  },
+                  "log_stream_name": "cloudwatch_log_stream"
+                },
+                "metrics":{
+                  "metrics_collected":{
+                    "statsd":{
+                      "service_address":":8125",
+                      "metrics_collection_interval":15,
+                      "metrics_aggregation_interval":300
+                    }
+                  }
+                }
+              }
+              EOT
+
+              # Ensure proper permissions for CloudWatch access
+              sudo chmod 644 /home/csye6225/cloudwatch-config.json
+              sudo chmod 644 /home/csye6225/healthcheckapi.log || true  # In case the log isn't created yet
+              sudo chmod o+x /home/csye6225
+              
+              # Fetch and start the CloudWatch agent with the configuration file
+              sudo /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl \
+                  -a fetch-config \
+                  -m ec2 \
+                  -c file:/home/csye6225/cloudwatch-config.json \
+                  -s
+
               EOF
   tags = {
     Name = "${var.vpc_name}-app-server"
   }
-}
-
-# Generate a S3 bucket unique S3 bucket name using UUID
-resource "random_uuid" "s3_bucket_uuid" {}
-
-resource "aws_s3_bucket" "app_bucket" {
-  bucket = "${var.s3_bucket_name_prefix}-${random_uuid.s3_bucket_uuid.result}"
-
-  force_destroy = true # Allows Terraform to delete the bucket even if it has objects
-
-  tags = {
-    Name = "${var.s3_bucket_name_prefix}-s3-bucket"
-  }
-}
-
-resource "aws_s3_bucket_versioning" "app_bucket_versioning" {
-  bucket = aws_s3_bucket.app_bucket.id
-  versioning_configuration {
-    status = var.s3_enable_versioning ? "Enabled" : "Suspended"
-  }
-}
-
-resource "aws_s3_bucket_server_side_encryption_configuration" "app_bucket_encryption" {
-  bucket = aws_s3_bucket.app_bucket.id
-
-  rule {
-    apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256"
-    }
-  }
-}
-
-resource "aws_s3_bucket_lifecycle_configuration" "app_bucket_lifecycle" {
-  count  = var.s3_enable_lifecycle ? 1 : 0 # Use lifecycle policy only if enabled
-  bucket = aws_s3_bucket.app_bucket.id
-
-  rule {
-    id     = "transition-to-IA"
-    status = "Enabled"
-
-    transition {
-      days          = 30
-      storage_class = "STANDARD_IA"
-    }
-  }
-}
-
-# Security Group for RDS
-resource "aws_security_group" "rds_sg" {
-  vpc_id = aws_vpc.main.id
-  name   = "${var.vpc_name}-rds-sg"
-
-  ingress {
-    from_port       = var.rds_engine == "mysql" || var.rds_engine == "mariadb" ? 3306 : 5432
-    to_port         = var.rds_engine == "mysql" || var.rds_engine == "mariadb" ? 3306 : 5432
-    protocol        = "tcp"
-    security_groups = [aws_security_group.application_sg.id] # Allow only app SG
-  }
-
-  # Allow all outbound traffic (RDS can respond to queries)
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  tags = {
-    Name = "${var.vpc_name}-rds-sg"
-  }
-}
-
-# RDS Parameter Group
-resource "aws_db_parameter_group" "custom_pg" {
-  name   = "custom-db-pg"
-  family = "${var.rds_engine}${var.rds_engine_version}" # Choose based on MySQL, MariaDB, or PostgreSQL
-
-  parameter {
-    name  = "slow_query_log"
-    value = "1"
-  }
-
-  parameter {
-    name  = "long_query_time"
-    value = "2"
-  }
-
-  parameter {
-    name  = "general_log"
-    value = "1"
-  }
-
-  tags = {
-    Name = "custom-db-pg"
-  }
-}
-
-# RDS Instance
-resource "aws_db_instance" "rds_instance" {
-  identifier              = var.rds_db_name
-  engine                  = var.rds_engine
-  engine_version          = var.rds_engine_version
-  instance_class          = var.rds_instance_class
-  allocated_storage       = var.rds_allocated_storage
-  storage_type            = "gp2"
-  multi_az                = var.rds_multi_az
-  publicly_accessible     = false
-  username                = var.rds_master_username
-  password                = var.rds_master_password
-  db_subnet_group_name    = aws_db_subnet_group.db_subnet_group.name
-  vpc_security_group_ids  = [aws_security_group.rds_sg.id]
-  parameter_group_name    = aws_db_parameter_group.custom_pg.name
-  backup_retention_period = var.rds_backup_retention
-  storage_encrypted       = var.rds_storage_encrypted
-  skip_final_snapshot     = true
-
-  tags = {
-    Name = "${var.vpc_name}-rds-instance"
-  }
-}
-
-# RDS Subnet Group (for private subnets)
-resource "aws_db_subnet_group" "db_subnet_group" {
-  name       = "db-subnet-group"
-  subnet_ids = aws_subnet.private[*].id
-
-  tags = {
-    Name = "db-subnet-group"
-  }
-}
-
-
-
-variable "aws_region" {}
-variable "aws_profile" {}
-variable "vpc_cidr" {}
-variable "vpc_name" {}
-variable "availability_zones" {}
-variable "public_subnet_cidrs" {}
-variable "private_subnet_cidrs" {}
-variable "custom_ami" {}
-variable "app_port" {}
-variable "key_pair_name" {}
-
-# RDS Configuration
-variable "rds_engine" {}
-variable "rds_engine_version" {}
-variable "rds_instance_class" {}
-variable "rds_db_name" {}
-variable "rds_master_username" {}
-variable "rds_master_password" {
-  description = "Master password for RDS"
-  type        = string
-  sensitive   = true
-}
-variable "rds_allocated_storage" {}
-variable "rds_backup_retention" {}
-variable "rds_multi_az" {}
-variable "rds_storage_encrypted" {}
-
-# S3 Configuration
-variable "s3_bucket_name_prefix" {}
-variable "s3_enable_versioning" {}
-variable "s3_enable_lifecycle" {}
-
-# IAM Configuration for EC2 (S3 Access)
-variable "iam_role_name" {}
-variable "iam_policy_name" {}
-variable "iam_instance_profile_name" {}
-
-# Security Group Rules
-variable "allow_ssh_cidr" {}
-variable "allow_http_cidr" {}
-variable "allow_app_cidr" {}
-
-output "vpc_id" {
-  value = aws_vpc.main.id
-}
-output "ec2_instance_id" {
-  value = aws_instance.app_server.id
-}
-
-output "ec2_public_ip" {
-  value = aws_instance.app_server.public_ip
-}
-
-output "application_security_group_id" {
-  value = aws_security_group.application_sg.id
-}
-
-output "ec2_iam_role_name" {
-  value = aws_iam_role.ec2_role.name
-}
-
-output "s3_bucket_name" {
-  value = aws_s3_bucket.app_bucket.id
-}
-
-output "rds_endpoint" {
-  value = aws_db_instance.rds_instance.address
 }
