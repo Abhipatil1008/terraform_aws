@@ -92,31 +92,31 @@ resource "aws_security_group" "application_sg" {
     from_port   = 22
     to_port     = 22
     protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
+    cidr_blocks = ["0.0.0.0/0"] #replace this with your laptop's ip address to allow SSH only from your personal laptop
   }
 
   # Allow HTTP
-  ingress {
+  /*ingress {
     from_port   = 80
     to_port     = 80
     protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
-  }
+  }*/
 
   # Allow HTTPS
-  ingress {
+  /*ingress {
     from_port   = 443
     to_port     = 443
     protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
-  }
+  }*/
 
   # Allow Custom Application Port
   ingress {
-    from_port   = var.app_port
-    to_port     = var.app_port
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
+    from_port       = var.app_port
+    to_port         = var.app_port
+    protocol        = "tcp"
+    security_groups = [aws_security_group.load_balancer_sg.id]
   }
 
   # Allow all outbound traffic
@@ -132,25 +132,23 @@ resource "aws_security_group" "application_sg" {
   }
 }
 
+# Launch Template
+resource "aws_launch_template" "web_app_lt" {
+  name_prefix   = "csye6225-webapp-"
+  image_id      = var.custom_ami
+  instance_type = "t2.micro"
+  key_name      = var.key_pair_name
 
-# EC2 Instance
-resource "aws_instance" "app_server" {
-  ami                     = var.custom_ami
-  instance_type           = "t2.micro"
-  subnet_id               = aws_subnet.public[0].id
-  vpc_security_group_ids  = [aws_security_group.application_sg.id]
-  key_name                = var.key_pair_name
-  disable_api_termination = false
-  iam_instance_profile    = aws_iam_instance_profile.ec2_instance_profile.name # Assign IAM role
-
-  root_block_device {
-    volume_size           = 25
-    volume_type           = "gp2"
-    delete_on_termination = true
+  network_interfaces {
+    associate_public_ip_address = true
+    security_groups             = [aws_security_group.application_sg.id]
   }
 
-  #<TODO>User data comes here,which is needed for the webapp to connect to the RDS instance
-  user_data = <<-EOF
+  iam_instance_profile {
+    name = aws_iam_instance_profile.ec2_instance_profile.name
+  }
+
+  user_data = base64encode(<<-EOF
               #!/bin/bash
               echo "DB_HOST=${aws_db_instance.rds_instance.address}" >> /etc/environment
               echo "DB_PORT=${var.rds_engine == "mysql" || var.rds_engine == "mariadb" ? 3306 : 5432}" >> /etc/environment
@@ -218,7 +216,82 @@ resource "aws_instance" "app_server" {
                   -s
 
               EOF
-  tags = {
-    Name = "${var.vpc_name}-app-server"
+  )
+}
+
+# Autoscaling group
+resource "aws_autoscaling_group" "web_app_asg" {
+  name                = "csye6225-asg"
+  min_size            = 3
+  max_size            = 5
+  desired_capacity    = 3
+  vpc_zone_identifier = aws_subnet.public[*].id
+  health_check_type   = "EC2"
+
+  launch_template {
+    id      = aws_launch_template.web_app_lt.id
+    version = "$Latest"
+  }
+
+  target_group_arns = [aws_lb_target_group.web_app_tg.arn]
+
+  tag {
+    key                 = "Name"
+    value               = "web-app-instance"
+    propagate_at_launch = true
   }
 }
+
+# Scale-up and Scale-down policies:
+resource "aws_autoscaling_policy" "scale_up" {
+  name                   = "scale-up"
+  scaling_adjustment     = 1
+  adjustment_type        = "ChangeInCapacity"
+  cooldown               = 120
+  autoscaling_group_name = aws_autoscaling_group.web_app_asg.name
+}
+
+resource "aws_autoscaling_policy" "scale_down" {
+  name                   = "scale-down"
+  scaling_adjustment     = -1
+  adjustment_type        = "ChangeInCapacity"
+  cooldown               = 120
+  autoscaling_group_name = aws_autoscaling_group.web_app_asg.name
+}
+
+# trigger for scale-up
+resource "aws_cloudwatch_metric_alarm" "cpu_high" {
+  alarm_name          = "cpu-high"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 2
+  metric_name         = "CPUUtilization"
+  namespace           = "AWS/EC2"
+  period              = 60
+  statistic           = "Average"
+  threshold           = var.scale_up_threshold
+  alarm_description   = "Scale up when CPU > threshold%"
+  dimensions = {
+    AutoScalingGroupName = aws_autoscaling_group.web_app_asg.name
+  }
+
+  alarm_actions = [aws_autoscaling_policy.scale_up.arn]
+}
+
+# trigger for scale-down
+resource "aws_cloudwatch_metric_alarm" "cpu_low" {
+  alarm_name          = "cpu-low"
+  comparison_operator = "LessThanThreshold"
+  evaluation_periods  = 2
+  metric_name         = "CPUUtilization"
+  namespace           = "AWS/EC2"
+  period              = 60
+  statistic           = "Average"
+  threshold           = var.scale_down_threshold
+  alarm_description   = "Scale down when CPU < threshold%"
+  dimensions = {
+    AutoScalingGroupName = aws_autoscaling_group.web_app_asg.name
+  }
+
+  alarm_actions = [aws_autoscaling_policy.scale_down.arn]
+}
+

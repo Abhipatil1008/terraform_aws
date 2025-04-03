@@ -40,3 +40,30 @@ variable "iam_instance_profile_name" {}
 variable "allow_ssh_cidr" {}
 variable "allow_http_cidr" {}
 variable "allow_app_cidr" {}
+
+variable "environment" {
+  description = "Environment name (e.g., dev or demo)"
+  type        = string
+}
+
+variable "domain_name" {
+  description = "Root domain name"
+  type        = string
+}
+
+variable "hosted_zone_id" {
+  description = "Hosted zone ID for the subdomain (e.g., dev.abhishekpatil.me)"
+  type        = string
+}
+
+variable "scale_up_threshold" {
+  description = "CPU utilization percentage to trigger scale-up"
+  type        = number
+  default     = 15 # temporary testing value, change it to 5 later if required
+}
+
+variable "scale_down_threshold" {
+  description = "CPU utilization percentage to trigger scale-down"
+  type        = number
+  default     = 10 # temporary testing value, change it to 3 later if required
+}
