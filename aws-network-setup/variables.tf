@@ -59,11 +59,11 @@ variable "hosted_zone_id" {
 variable "scale_up_threshold" {
   description = "CPU utilization percentage to trigger scale-up"
   type        = number
-  default     = 15  # temporary testing value, change it to 5 later if required
+  default     = 15 # temporary testing value, change it to 5 later if required
 }
 
 variable "scale_down_threshold" {
   description = "CPU utilization percentage to trigger scale-down"
   type        = number
-  default     = 10  # temporary testing value, change it to 3 later if required
+  default     = 10 # temporary testing value, change it to 3 later if required
 }
