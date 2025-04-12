@@ -134,7 +134,7 @@ resource "aws_security_group" "application_sg" {
 
 # Launch Template
 resource "aws_launch_template" "web_app_lt" {
-  name = "csye6225-webapp-launch-template"
+  name          = "csye6225-webapp-launch-template"
   image_id      = var.custom_ami
   instance_type = "t3.micro"
   key_name      = var.key_pair_name

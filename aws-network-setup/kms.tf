@@ -5,7 +5,7 @@ resource "aws_kms_key" "ec2_kms" {
 
   policy = jsonencode({
     Version = "2012-10-17",
-    Id = "key-policy-ec2",
+    Id      = "key-policy-ec2",
     Statement = [
       {
         Sid    = "AllowRootAccount"
@@ -38,14 +38,14 @@ resource "aws_kms_key" "ec2_kms" {
           Service = "ec2.amazonaws.com"
         }
         Action = [
-        "kms:GenerateDataKeyWithoutPlaintext",
-        "kms:CreateGrant"
+          "kms:GenerateDataKeyWithoutPlaintext",
+          "kms:CreateGrant"
         ]
         Resource = "*"
         Condition = {
           StringEquals = {
-          "kms:ViaService" = "ec2.${var.aws_region}.amazonaws.com"
-          "kms:CallerAccount" = "${data.aws_caller_identity.current.account_id}"
+            "kms:ViaService"    = "ec2.${var.aws_region}.amazonaws.com"
+            "kms:CallerAccount" = "${data.aws_caller_identity.current.account_id}"
           }
         }
       },
@@ -91,7 +91,7 @@ resource "aws_kms_key" "s3_kms" {
 
   policy = jsonencode({
     Version = "2012-10-17",
-    Id = "key-policy-s3",
+    Id      = "key-policy-s3",
     Statement = [
       {
         Sid    = "AllowRootAccount"
@@ -124,14 +124,14 @@ resource "aws_kms_key" "s3_kms" {
           Service = "ec2.amazonaws.com"
         }
         Action = [
-        "kms:GenerateDataKeyWithoutPlaintext",
-        "kms:CreateGrant"
+          "kms:GenerateDataKeyWithoutPlaintext",
+          "kms:CreateGrant"
         ]
         Resource = "*"
         Condition = {
           StringEquals = {
-          "kms:ViaService" = "ec2.${var.aws_region}.amazonaws.com"
-          "kms:CallerAccount" = "${data.aws_caller_identity.current.account_id}"
+            "kms:ViaService"    = "ec2.${var.aws_region}.amazonaws.com"
+            "kms:CallerAccount" = "${data.aws_caller_identity.current.account_id}"
           }
         }
       },
@@ -167,7 +167,7 @@ resource "aws_kms_key" "secrets_kms" {
 
   policy = jsonencode({
     Version = "2012-10-17",
-    Id = "key-policy-secrets",
+    Id      = "key-policy-secrets",
     Statement = [
       {
         Sid    = "AllowRootAccount"
@@ -200,14 +200,14 @@ resource "aws_kms_key" "secrets_kms" {
           Service = "ec2.amazonaws.com"
         }
         Action = [
-        "kms:GenerateDataKeyWithoutPlaintext",
-        "kms:CreateGrant"
+          "kms:GenerateDataKeyWithoutPlaintext",
+          "kms:CreateGrant"
         ]
         Resource = "*"
         Condition = {
           StringEquals = {
-          "kms:ViaService" = "ec2.${var.aws_region}.amazonaws.com"
-          "kms:CallerAccount" = "${data.aws_caller_identity.current.account_id}"
+            "kms:ViaService"    = "ec2.${var.aws_region}.amazonaws.com"
+            "kms:CallerAccount" = "${data.aws_caller_identity.current.account_id}"
           }
         }
       },
