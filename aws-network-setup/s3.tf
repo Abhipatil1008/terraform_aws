@@ -23,7 +23,9 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "app_bucket_encryp
 
   rule {
     apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256"
+      #sse_algorithm = "AES256" #use this if you want to utilize default S3-managed keys (SSE-S3)
+      sse_algorithm     = "aws:kms"
+      kms_master_key_id = aws_kms_key.s3_kms.arn #using your own KMS key to encrypt everything in S3 
     }
   }
 }

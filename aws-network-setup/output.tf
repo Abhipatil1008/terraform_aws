@@ -24,3 +24,7 @@ output "s3_bucket_name" {
 output "rds_endpoint" {
   value = aws_db_instance.rds_instance.address
 }
+
+output "rds_secret_name" {
+  value = aws_secretsmanager_secret.db_password_secret.name
+}
