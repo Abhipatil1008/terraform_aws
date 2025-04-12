@@ -134,9 +134,9 @@ resource "aws_security_group" "application_sg" {
 
 # Launch Template
 resource "aws_launch_template" "web_app_lt" {
-  name_prefix   = "csye6225-webapp-"
+  name = "csye6225-webapp-launch-template"
   image_id      = var.custom_ami
-  instance_type = "t2.micro"
+  instance_type = "t3.micro"
   key_name      = var.key_pair_name
 
   network_interfaces {
@@ -148,13 +148,34 @@ resource "aws_launch_template" "web_app_lt" {
     name = aws_iam_instance_profile.ec2_instance_profile.name
   }
 
+  block_device_mappings {
+    device_name = "/dev/xvda"
+
+    ebs {
+      volume_size           = 8
+      volume_type           = "gp3"
+      encrypted             = true
+      kms_key_id            = aws_kms_key.ec2_kms.arn #adding encryption keys for Ec2 instances 
+      delete_on_termination = true
+    }
+  }
+
   user_data = base64encode(<<-EOF
               #!/bin/bash
+              apt update -y && apt install unzip curl -y
+              curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
+              unzip awscliv2.zip
+              sudo ./aws/install
               echo "DB_HOST=${aws_db_instance.rds_instance.address}" >> /etc/environment
               echo "DB_PORT=${var.rds_engine == "mysql" || var.rds_engine == "mariadb" ? 3306 : 5432}" >> /etc/environment
               echo "DB_NAME=${var.rds_db_name}" >> /etc/environment
               echo "DB_USER=${var.rds_master_username}" >> /etc/environment
-              echo "DB_PASSWORD=${var.rds_master_password}" >> /etc/environment
+
+              # echo "DB_PASSWORD=${var.rds_master_password}" >> /etc/environment
+              # Fetch DB password from Secrets Manager
+              SECRET_VALUE=$(aws secretsmanager get-secret-value --secret-id ${aws_secretsmanager_secret.db_password_secret.name} --region ${var.aws_region} --query SecretString --output text)
+              echo "DB_PASSWORD=$SECRET_VALUE" >> /etc/environment
+
               echo "S3_BUCKET=${aws_s3_bucket.app_bucket.id}" >> /etc/environment
               echo "AWS_REGION=${var.aws_region}" >> /etc/environment
               
@@ -163,14 +184,18 @@ resource "aws_launch_template" "web_app_lt" {
               export DB_PORT=${var.rds_engine == "mysql" || var.rds_engine == "mariadb" ? 3306 : 5432}
               export DB_NAME=${var.rds_db_name}
               export DB_USER=${var.rds_master_username}
-              export DB_PASSWORD=${var.rds_master_password}
+
+              #export DB_PASSWORD=${var.rds_master_password}
+              export DB_PASSWORD=$SECRET_VALUE
+              
               export S3_BUCKET=${aws_s3_bucket.app_bucket.id}
               export AWS_REGION=${var.aws_region}
+              
 
               # Reload environment variables
               source /etc/environment
 
-              # Write CloudWatch Agent configuration to a temporary file
+              # Write CloudWatch Agent configuration to a file
               cat <<EOT > /home/csye6225/cloudwatch-config.json
               {
                 "agent": {
@@ -247,7 +272,7 @@ resource "aws_autoscaling_policy" "scale_up" {
   name                   = "scale-up"
   scaling_adjustment     = 1
   adjustment_type        = "ChangeInCapacity"
-  cooldown               = 120
+  cooldown               = 60
   autoscaling_group_name = aws_autoscaling_group.web_app_asg.name
 }
 
@@ -255,7 +280,7 @@ resource "aws_autoscaling_policy" "scale_down" {
   name                   = "scale-down"
   scaling_adjustment     = -1
   adjustment_type        = "ChangeInCapacity"
-  cooldown               = 120
+  cooldown               = 60
   autoscaling_group_name = aws_autoscaling_group.web_app_asg.name
 }
 

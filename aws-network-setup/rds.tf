@@ -59,7 +59,7 @@ resource "aws_db_instance" "rds_instance" {
   multi_az                = var.rds_multi_az
   publicly_accessible     = false
   username                = var.rds_master_username
-  password                = var.rds_master_password
+  password                = aws_secretsmanager_secret_version.db_password_secret_version.secret_string #Using auto generated password
   db_subnet_group_name    = aws_db_subnet_group.db_subnet_group.name
   vpc_security_group_ids  = [aws_security_group.rds_sg.id]
   parameter_group_name    = aws_db_parameter_group.custom_pg.name
@@ -67,6 +67,8 @@ resource "aws_db_instance" "rds_instance" {
   storage_encrypted       = var.rds_storage_encrypted
   skip_final_snapshot     = true
   db_name                 = var.rds_db_name
+  kms_key_id              = aws_kms_key.rds_kms.arn
+
 
   tags = {
     Name = "${var.vpc_name}-rds-instance"
@@ -81,4 +83,27 @@ resource "aws_db_subnet_group" "db_subnet_group" {
   tags = {
     Name = "db-subnet-group"
   }
+}
+
+# 1. Create the secret for db password
+resource "aws_secretsmanager_secret" "db_password_secret" {
+  name        = "rds-db-password-${random_id.secret_suffix.hex}"
+  description = "Auto-generated RDS DB password stored securely"
+  kms_key_id  = aws_kms_key.secrets_kms.arn
+}
+
+# 2.generate one
+resource "random_password" "rds_password" {
+  length  = 16
+  special = true
+  override_special = "!#$%^&*()-_=+[]{}<>?"
+}
+
+resource "aws_secretsmanager_secret_version" "db_password_secret_version" {
+  secret_id     = aws_secretsmanager_secret.db_password_secret.id
+  secret_string = random_password.rds_password.result
+}
+
+resource "random_id" "secret_suffix" {
+  byte_length = 4
 }

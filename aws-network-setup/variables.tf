@@ -67,3 +67,9 @@ variable "scale_down_threshold" {
   type        = number
   default     = 10 # temporary testing value, change it to 3 later if required
 }
+
+variable "ssl_cert_arn" {
+  description = "SSL Certificate ARN for HTTPS listener"
+  type        = string
+}
+
