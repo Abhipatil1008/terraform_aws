@@ -1,72 +1,145 @@
-# AWS Infrastructure Setup with Terraform
+# AWS Infrastructure Setup and Deployment using Terraform
 
-## Learning Objectives
+## Overview
 
-This assignment focuses on setting up AWS networking resources such as Virtual Private Cloud (VPC), Internet Gateway, Route Table, and Routes using Terraform. You will also configure an EC2 instance with the necessary security groups and EBS volume settings.
+This project provisions a complete AWS infrastructure for a scalable Spring Boot web application using **Terraform**. It supports deployment in both **dev** and **demo** environments, enabling automated CI/CD workflows with GitHub Actions and Packer.
+
+---
+
+## Key Features
+
+- **Modular VPC setup** with public and private subnets
+- **Application Load Balancer** with HTTPS support (SSL via ACM and Namecheap)
+- **Auto Scaling Group** with Launch Template and rolling updates
+- **RDS** with Secrets Manager integration and encryption
+- **S3 bucket** with encryption, lifecycle rules, and private access
+- **IAM roles and policies** for EC2 instance permissions
+- **KMS keys** for encrypting EC2 volumes, RDS, S3, and Secrets Manager
+- **CI/CD integration** with GitHub Actions to build AMI and trigger instance refresh in the demo environment
+
+---
 
 ## Prerequisites
 
-- **AWS CLI** must be installed and configured on your local machine:
-  - Create a **dev** profile for your development AWS account.
-  - Create a **demo** profile for your demo AWS account.
-  - Ensure both profiles are set to the AWS region closest to you.
+- [Terraform](https://www.terraform.io/downloads)
+- [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/install-cliv2.html)
+- Two AWS CLI profiles configured:
+  - `dev` for development account
+  - `demo` for demo account
+- GitHub Secrets set for:
+  - AWS access keys (dev and demo)
+  - GCP service account key (if applicable)
+  - CI/CD variables like DB credentials and profile name
 
-- **Terraform** must be installed for infrastructure setup and teardown.
+---
 
-## Steps
+## Deployment Instructions
 
-### 1. Install and Configure AWS CLI
+1. **Initialize Terraform**
 
-Follow the [official AWS CLI installation guide](https://docs.aws.amazon.com/cli/latest/userguide/install-cliv2-linux.html) to install and configure the AWS CLI on your development machine.
+```bash
+terraform init
+```
 
-- Create **dev** and **demo** profiles in your AWS CLI configuration.
-- Ensure both profiles are set to use the region closest to you.
+2. **Configure Variables**
 
-### 2. Set Up Networking Infrastructure with Terraform
+Update the appropriate `.tfvars` file (`variables.tfvars`) for the environment you're deploying:
 
-Using Terraform, set up the following resources:
+```hcl
+aws_profile     = "dev"
+aws_region      = "us-east-1"
+environment     = "dev"
+domain_name     = "abhishekpatil.me"
+ssl_cert_arn    = "<ACM_CERTIFICATE_ARN>"
+hosted_zone_id  = "<ROUTE53_HOSTED_ZONE_ID>"
+```
 
-- **VPC (Virtual Private Cloud)**
-- **Internet Gateway**
-- **Route Table** and **Routes**
+3. **Apply Infrastructure**
 
-Ensure all resource names are unique, especially when setting up multiple networks within the same account.
+```bash
+terraform apply -var-file="variables.tfvars"
+```
 
-### 3. Application Security Group
+4. **Destroy Infrastructure (if needed)**
 
-Create an **EC2 Security Group** that allows TCP traffic on the following ports:
+```bash
+terraform destroy -var-file="variables.tfvars"
+```
 
-- Port 22 (SSH)
-- Port 80 (HTTP)
-- Port 443 (HTTPS)
-- The port your application runs on
+---
 
-This security group will be referred to as the **application security group** and will be attached to your EC2 instance.
+## CI/CD Workflow
 
-### 4. EC2 Instance Setup
+GitHub Actions is configured to automate the following:
 
-Create an EC2 instance within the VPC created by Terraform (do not use the default VPC). Ensure the following:
+- Build and package the Spring Boot application (`.jar`)
+- Use **Packer** to create a custom AMI for AWS and share it with the demo account
+- Create a new version of the EC2 **Launch Template** using the latest AMI
+- Trigger a rolling **Instance Refresh** on the Auto Scaling Group in the demo environment
+- Wait until all instances are healthy and running the new AMI
 
-- The EC2 instance uses your **custom AMI**.
-- The EC2 instance is launched within the **application security group**.
-- The **EBS volumes** are terminated when the EC2 instance is terminated.
+This ensures that every new PR merge triggers an automated production-grade deployment.
 
-#### EC2 Instance Parameters:
+---
 
-| Parameter                    | Value                     |
-|------------------------------|---------------------------|
-| Amazon Machine Image (AMI)    | Your custom AMI           |
-| Protect against accidental termination | No            |
-| Root Volume Size              | 25 GB                     |
-| Root Volume Type              | General Purpose SSD (GP2) |
+## SSL Certificate Setup
 
-### 5. Terraform Setup and Teardown
+### For Dev Environment (ACM)
 
-Use Terraform scripts to set up and tear down all resources (VPC, Internet Gateway, Route Table, EC2 Security Group, and EC2 instance). Ensure the infrastructure is properly managed and cleaned up after use.
+- An ACM certificate is created in AWS
+- DNS validation is completed using Route 53
+- The certificate ARN is passed via `ssl_cert_arn` in the `.tfvars` file
+
+### For Demo Environment (Namecheap)
+
+The SSL certificate is obtained from Namecheap and manually imported into ACM using the following command:
+
+```bash
+aws acm import-certificate   --certificate fileb://demo_abhishekpatil_me.crt   --private-key fileb://demo_abhishekpatil_me.key   --certificate-chain fileb://demo_abhishekpatil_me.ca-bundle   --region us-east-1
+```
+
+This certificate is then used in the Load Balancer HTTPS listener for the demo environment.
+
+---
+
+## Security and Encryption
+
+- **KMS Keys**:
+  - `ec2_kms` — for encrypting EC2 EBS volumes
+  - `rds_kms` — for encrypting RDS
+  - `s3_kms` — for encrypting the S3 bucket
+  - `secrets_kms` — for encrypting credentials in Secrets Manager
+
+- **Secrets Manager**:
+  - Stores the RDS database password securely
+  - Password is fetched in EC2 user data at launch time via AWS CLI
+
+- **IAM Roles**:
+  - EC2 role has scoped access to only the required services (S3, CloudWatch, Secrets Manager, KMS)
+
+---
+
+## Demo Instructions
+
+To demonstrate a working CI/CD pipeline:
+
+1. Create a new `/cicd` endpoint in your application (copy of `/healthz`)
+2. Push the change to a new branch and raise a Pull Request
+3. Upon merge:
+   - A new AMI is built via GitHub Actions
+   - Shared to the demo account
+   - A new Launch Template version is created with the AMI
+   - Auto Scaling Group performs a rolling update
+4. Once completed, access the new endpoint:
+
+```bash
+curl https://demo.abhishekpatil.me/cicd
+```
+
+Expected result: `200 OK`
 
 ---
 
 ## Conclusion
 
-After completing this assignment, you will have set up basic networking resources and an EC2 instance with a custom AMI in AWS using Terraform. This assignment provides a foundational understanding of AWS infrastructure management and security group configurations.
-
+This infrastructure is designed for high availability, secure communication, and zero-downtime deployments using modern DevOps tools. It adheres to best practices for scalable cloud-native applications with automated CI/CD pipelines.
